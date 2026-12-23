@@ -376,8 +376,107 @@
       z-index: 5;
     }
     .prog-block.is-live {
-      border-color: var(--accent);
-      background: linear-gradient(90deg, rgba(56, 189, 248, 0.18), rgba(22, 34, 56, 0.96));
+      border-color: rgba(239, 68, 68, 0.85);
+      background: linear-gradient(90deg, rgba(185, 28, 28, 0.42), rgba(22, 34, 56, 0.96));
+    }
+    .prog-block-inner {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+    .prog-thumb {
+      width: 38px;
+      height: 38px;
+      border-radius: 6px;
+      object-fit: cover;
+      background: #0b1324;
+      flex-shrink: 0;
+    }
+    .prog-text {
+      min-width: 0;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+    }
+    .prog-block-cat {
+      font-size: 0.66rem;
+      color: var(--accent);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Barre Hier / Aujourd'hui / Demain */
+    .day-tabs {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      margin-bottom: 10px;
+      background: #0b1324;
+      padding: 4px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+    }
+    .day-tab {
+      background: transparent;
+      border: none;
+      color: var(--muted);
+      padding: 8px 12px;
+      border-radius: 7px;
+      font-weight: 700;
+      font-size: 0.85rem;
+    }
+    .day-tab.active {
+      background: #dc2626;
+      color: #fff;
+    }
+
+    /* Bandeau Chaînes recommandées */
+    .rec-section {
+      margin-top: 16px;
+    }
+    .rec-title {
+      font-size: 0.95rem;
+      font-weight: 700;
+      margin: 0 0 10px;
+      color: var(--text);
+    }
+    .rec-strip {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+      gap: 10px;
+    }
+    .rec-card {
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 10px;
+      padding: 16px 12px;
+      min-height: 76px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      cursor: pointer;
+      color: #fff;
+      font-weight: 800;
+      text-align: center;
+      transition: transform 0.15s, border-color 0.15s;
+    }
+    .rec-card:hover {
+      transform: translateY(-2px);
+      border-color: #fff;
+    }
+    .rec-card img {
+      max-height: 34px;
+      max-width: 110px;
+      object-fit: contain;
+    }
+    .rec-card-sub {
+      font-size: 0.68rem;
+      font-weight: 600;
+      opacity: 0.85;
     }
     .prog-block-title {
       font-size: 0.8rem;
@@ -555,6 +654,8 @@
           <textarea id="url-list-input" rows="3" style="width:100%; background:#0b1324; color:var(--text); border:1px solid var(--border); border-radius:8px; padding:8px 10px; font-family:ui-monospace,Consolas,monospace; font-size:0.8rem; margin-bottom:8px;" placeholder="https://www.open-epg.com/files/belgium.xml.gz&#10;https://www.open-epg.com/files/france.xml.gz"></textarea>
           <div class="filter-bar" style="margin-bottom:0;">
             <button id="btn-fetch-urls" class="primary">Sauvegarder &amp; charger les URLs</button>
+            <button id="btn-gen-py">Générer merge_epg.py</button>
+            <button id="btn-gen-ps1">Générer download_epg.ps1</button>
             <label class="muted" style="display:flex; align-items:center; gap:6px; cursor:pointer;">
               <input type="checkbox" id="chk-daily-auto" checked />
               Mise à jour auto quotidienne (24h)
@@ -641,9 +742,15 @@
         </div>
 
         <!-- Grille TV horizontale (liste verticale continue sans pagination) -->
+        <div id="day-tabs" class="day-tabs" role="tablist" aria-label="Sélection du jour">
+          <button class="day-tab" data-day="-1">Hier</button>
+          <button class="day-tab active" data-day="0">Aujourd'hui</button>
+          <button class="day-tab" data-day="1">Demain</button>
+        </div>
+
         <div id="view-grid-wrap" class="grid-shell">
           <div class="timeline-header">
-            <div class="grid-corner">Chaînes (liste continue)</div>
+            <div class="grid-corner">Chaîne / Jour</div>
             <div class="hours-track" id="hours-track"></div>
           </div>
           <div class="grid-body" id="grid-body">
@@ -651,6 +758,12 @@
               Importez des fichiers EPG ou cliquez sur <strong>« Charger une démo »</strong> pour afficher la grille TV horaire.
             </div>
           </div>
+        </div>
+
+        <!-- Bandeau Chaînes recommandées -->
+        <div id="recommended-section" class="rec-section">
+          <h3 class="rec-title">Chaînes recommandées</h3>
+          <div id="recommended-strip" class="rec-strip"></div>
         </div>
 
         <!-- Vue Cartes -->
@@ -1164,9 +1277,16 @@
           const width = Math.max(26, ((e - s) / 3600000) * PX_PER_HOUR - 2);
           const isLive = p.startMs <= now && p.stopMs > now;
           const idx = state.programmes.indexOf(p);
+          const thumbHtml = p.channelIcon
+            ? '<img class="prog-thumb" src="' + esc(p.channelIcon) + '" alt="" loading="lazy" onerror="this.style.display=\'none\'" />'
+            : "";
           return '<div class="prog-block' + (isLive ? " is-live" : "") + '" style="left:' + left + "px; width:" + width + 'px;" data-pidx="' + idx + '">' +
+            '<div class="prog-block-inner">' + thumbHtml +
+            '<div class="prog-text">' +
             '<div class="prog-block-title">' + esc(p.title) + "</div>" +
-            '<div class="prog-block-time">' + dtfTime.format(new Date(p.startMs)) + " → " + dtfTime.format(new Date(p.stopMs)) + "</div>" +
+            '<div class="prog-block-time">' + dtfTime.format(new Date(p.startMs)) + " - " + dtfTime.format(new Date(p.stopMs)) + "</div>" +
+            (p.category ? '<div class="prog-block-cat">' + esc(p.category) + "</div>" : "") +
+            "</div></div>" +
             "</div>";
         }).join("");
 
@@ -1273,40 +1393,86 @@
         const q = $("guide-search").value.trim().toLowerCase();
         const srcId = $("guide-source-filter").value;
 
-        const list = state.programmes.filter((p) => {
+        let list = state.programmes.filter((p) => {
           if (srcId && p.sourceId !== srcId) return false;
-          if (state.timeFilter === "live" && !(p.startMs <= now && p.stopMs > now)) return false;
-          if (state.timeFilter === "upcoming" && !(p.startMs > now && p.startMs <= in2h)) return false;
           if (q) {
             const hay = (p.channelName + " " + p.channelId + " " + p.title + " " + p.desc).toLowerCase();
             if (!hay.includes(q)) return false;
+          }
+          if (state.timeFilter === "live") {
+            return p.startMs <= now && p.stopMs > now;
+          }
+          if (state.timeFilter === "upcoming") {
+            return p.startMs > now && p.startMs <= in2h;
           }
           return true;
         });
 
         const slice = list.slice(0, state.cardsLimit);
         $("guide-count").textContent = list.length + " programme(s) • " + slice.length + " affiché(s)";
-        $("btn-load-more-cards").hidden = list.length <= state.cardsLimit;
+        const btnMore = $("btn-load-more-cards");
+        btnMore.hidden = list.length <= state.cardsLimit;
 
+        const grid = $("prog-grid");
         if (!slice.length) {
-          $("prog-grid").innerHTML = '<div class="empty-state" style="grid-column:1/-1;">Aucun programme correspondant.</div>';
+          grid.innerHTML = '<div class="empty-state" style="grid-column:1/-1;">Aucun programme correspondant.</div>';
           return;
         }
 
-        $("prog-grid").innerHTML = slice.map((p) => {
+        grid.innerHTML = slice.map((p) => {
           const isLive = p.startMs <= now && p.stopMs > now;
           const pct = isLive ? Math.min(100, Math.max(0, Math.round(((now - p.startMs) / (p.stopMs - p.startMs)) * 100))) : 0;
           const idx = state.programmes.indexOf(p);
           return '<div class="prog-card' + (isLive ? " is-live" : "") + '" data-pidx="' + idx + '">' +
-            '<div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">' +
-            "<strong>" + esc(p.channelName) + "</strong>" +
-            (isLive ? '<span class="pill ok" style="padding:2px 8px; font-size:0.72rem;">EN DIRECT</span>' : "") +
+            '<div style="display:flex; justify-content:space-between; gap:8px; align-items:center;">' +
+            '<strong style="font-size:0.86rem;">' + esc(p.channelName) + "</strong>" +
+            (isLive ? '<span class="pill ok" style="padding:2px 8px; font-size:0.7rem;">EN DIRECT</span>' : "") +
             "</div>" +
-            '<div class="muted" style="font-size:0.78rem;">' + dtfDateTime.format(new Date(p.startMs)) + " → " + dtfTime.format(new Date(p.stopMs)) + "</div>" +
-            '<div style="font-weight:600;">' + esc(p.title) + "</div>" +
-            (p.desc ? '<div class="muted" style="font-size:0.8rem;">' + esc(p.desc.slice(0, 120)) + "</div>" : "") +
+            '<div class="muted" style="font-size:0.78rem;">' +
+            dtfDateTime.format(new Date(p.startMs)) + " → " + dtfTime.format(new Date(p.stopMs)) +
+            (p.category ? " • " + esc(p.category) : "") +
+            "</div>" +
+            '<div style="font-weight:700; font-size:0.95rem;">' + esc(p.title) + "</div>" +
+            (p.desc ? '<div class="muted" style="font-size:0.8rem;">' + esc(p.desc.slice(0, 110)) + (p.desc.length > 110 ? "…" : "") + "</div>" : "") +
             (isLive ? '<div class="progress"><div style="width:' + pct + '%;"></div></div>' : "") +
             "</div>";
+        }).join("");
+      }
+
+      function renderRecommendedChannels() {
+        const strip = $("recommended-strip");
+        const section = $("recommended-section");
+        if (!strip || !section) return;
+
+        const palette = [
+          "linear-gradient(135deg, #991b1b, #7f1d1d)",
+          "linear-gradient(135deg, #4c1d95, #312e81)",
+          "linear-gradient(135deg, #0e7490, #155e75)",
+          "linear-gradient(135deg, #115e59, #134e4a)",
+          "linear-gradient(135deg, #86198f, #701a75)",
+          "linear-gradient(135deg, #0369a1, #1d4ed8)"
+        ];
+
+        const topChannels = Array.from(state.channels.values())
+          .map((ch) => ({ ch, count: (state.progByCh.get(ch.id) || []).length }))
+          .sort((a, b) => b.count - a.count)
+          .slice(0, 6);
+
+        if (!topChannels.length) {
+          section.style.display = "none";
+          return;
+        }
+        section.style.display = "block";
+        strip.innerHTML = topChannels.map((item, i) => {
+          const ch = item.ch;
+          const bg = palette[i % palette.length];
+          const inner = ch.icon
+            ? '<img src="' + esc(ch.icon) + '" alt="" onerror="this.style.display=\'none\'" /><span>' + esc(ch.name) + "</span>"
+            : '<span style="font-size:1.05rem;">' + esc(ch.name) + "</span>";
+          return '<button type="button" class="rec-card" style="background:' + bg + ';" data-rec-ch="' + esc(ch.name) + '">' +
+            inner +
+            '<span class="rec-card-sub">' + item.count + " prog.</span>" +
+            "</button>";
         }).join("");
       }
 
@@ -1314,6 +1480,7 @@
         $("sync-badge").textContent = "Sync : " + dtfTime.format(new Date());
         if (state.guideView === "grid") {
           renderTimelineGrid();
+          renderRecommendedChannels();
         } else {
           renderCardsView();
         }
@@ -1421,13 +1588,74 @@
         await syncSavedUrls(true);
       });
 
-      $("tbody-sources").addEventListener("click", (e) => {
-        const btn = e.target.closest("[data-remove-src]");
-        if (!btn) return;
-        const id = btn.getAttribute("data-remove-src");
-        state.sources = state.sources.filter((s) => s.id !== id);
-        rebuildMergedData();
-        toast("Source retirée.");
+      function getUrlsFromInput() {
+        const raw = $("url-list-input").value;
+        const found = raw.match(/https?:\/\/[^\s"'<>]+/gi) || [];
+        const urls = Array.from(new Set(found.map((u) => u.trim())));
+        if (urls.length) {
+          state.savedUrls = urls;
+          saveStateToDb();
+        }
+        return state.savedUrls;
+      }
+
+      $("btn-gen-py").addEventListener("click", () => {
+        const urls = getUrlsFromInput();
+        if (!urls.length) {
+          toast("Collez d'abord au moins une URL .xml.gz.", "error");
+          return;
+        }
+        const urlsPy = urls.map((u) => '    "' + u.replace(/"/g, '\\"') + '",').join("\n");
+        const py =
+          "import gzip, os, urllib.request, xml.etree.ElementTree as ET\n\n" +
+          "URLS = [\n" + urlsPy + "\n]\n\n" +
+          'os.makedirs("epg_downloads", exist_ok=True)\n' +
+          "channels, programmes, seen = {}, [], set()\n\n" +
+          "for url in URLS:\n" +
+          '    fname = os.path.join("epg_downloads", url.split("/")[-1])\n' +
+          '    print("Téléchargement :", url)\n' +
+          "    urllib.request.urlretrieve(url, fname)\n" +
+          '    opener = gzip.open if fname.lower().endswith(".gz") else open\n' +
+          '    with opener(fname, "rb") as f:\n' +
+          "        root = ET.parse(f).getroot()\n" +
+          '    for ch in root.findall("channel"):\n' +
+          '        cid = ch.attrib.get("id", "")\n' +
+          "        if cid and cid not in channels:\n" +
+          '            channels[cid] = ET.tostring(ch, encoding="unicode")\n' +
+          '    for pr in root.findall("programme"):\n' +
+          '        key = (pr.attrib.get("channel", ""), pr.attrib.get("start", ""), pr.attrib.get("stop", ""), (pr.findtext("title") or "").strip())\n' +
+          "        if key not in seen:\n" +
+          "            seen.add(key)\n" +
+          '            programmes.append(ET.tostring(pr, encoding="unicode"))\n\n' +
+          'with open("merged_epg.xml", "w", encoding="utf-8") as out:\n' +
+          '    out.write(\'<?xml version="1.0" encoding="UTF-8"?>\\n<tv>\\n\')\n' +
+          '    out.write("\\n".join(channels.values()) + "\\n")\n' +
+          '    out.write("\\n".join(programmes) + "\\n")\n' +
+          '    out.write("</tv>\\n")\n\n' +
+          'print(f"Fusion OK : {len(channels)} chaînes, {len(programmes)} programmes -> merged_epg.xml")\n';
+        downloadFile("merge_epg.py", py, "text/x-python;charset=utf-8");
+        toast("Script merge_epg.py téléchargé (" + urls.length + " URL).", "success");
+      });
+
+      $("btn-gen-ps1").addEventListener("click", () => {
+        const urls = getUrlsFromInput();
+        if (!urls.length) {
+          toast("Collez d'abord au moins une URL .xml.gz.", "error");
+          return;
+        }
+        const urlsPs = urls.map((u) => '  "' + u.replace(/"/g, '`"') + '"').join(",\n");
+        const ps1 =
+          "$urls = @(\n" + urlsPs + "\n)\n" +
+          '$dir = ".\\epg_downloads"\n' +
+          "New-Item -ItemType Directory -Force -Path $dir | Out-Null\n" +
+          "foreach ($u in $urls) {\n" +
+          "  $name = Split-Path $u -Leaf\n" +
+          '  Write-Host "Téléchargement $name..."\n' +
+          "  Invoke-WebRequest -Uri $u -OutFile (Join-Path $dir $name)\n" +
+          "}\n" +
+          'Write-Host "Terminé. Glissez les fichiers de .\\epg_downloads dans EPG XML.GZ Studio."\n';
+        downloadFile("download_epg.ps1", ps1, "text/plain;charset=utf-8");
+        toast("Script download_epg.ps1 téléchargé (" + urls.length + " URL).", "success");
       });
 
       $("btn-clear-all").addEventListener("click", () => {
@@ -1446,6 +1674,8 @@
           state.guideView = btn.dataset.view;
           const isGrid = state.guideView === "grid";
           $("view-grid-wrap").style.display = isGrid ? "block" : "none";
+          $("day-tabs").style.display = isGrid ? "grid" : "none";
+          $("recommended-section").style.display = isGrid && state.channels.size ? "block" : "none";
           $("grid-controls").style.display = isGrid ? "flex" : "none";
           $("grid-bulk-actions").style.display = isGrid ? "block" : "none";
           $("view-cards-wrap").style.display = isGrid ? "none" : "block";
@@ -1454,9 +1684,24 @@
         });
       });
 
-      $("guide-search").addEventListener("input", () => {
+      // Onglets Hier / Aujourd'hui / Demain
+      document.querySelectorAll(".day-tab").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          document.querySelectorAll(".day-tab").forEach((b) => b.classList.remove("active"));
+          btn.classList.add("active");
+          const offsetDays = Number(btn.dataset.day);
+          const base = alignToHour(Date.now() - 2 * 3600000);
+          state.windowStartMs = base + offsetDays * DAY_MS;
+          renderGuide();
+        });
+      });
+
+      // Clic sur une chaîne recommandée -> filtre rapide dans la grille
+      $("recommended-strip").addEventListener("click", (e) => {
+        const card = e.target.closest("[data-rec-ch]");
+        if (!card) return;
+        $("guide-search").value = card.getAttribute("data-rec-ch") || "";
         state.renderedChannelsCount = INITIAL_BATCH;
-        state.cardsLimit = CARDS_STEP;
         renderGuide();
       });
       $("guide-source-filter").addEventListener("change", () => {
